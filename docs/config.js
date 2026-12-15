@@ -1,0 +1,1 @@
+window.YANBU={"url":"https://axxdvltxvffjktylzxli.supabase.co","key":"sb_publishable_E4M0iMlpwtaTXCjXpHy_lA_W17grMxG"};
