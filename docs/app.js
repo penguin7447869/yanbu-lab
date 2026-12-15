@@ -66,12 +66,45 @@ function landing(title,body){
 }
 function login(message=''){
  landing('成员登录',`<p>请使用管理员登记的邮箱获取登录链接。</p><form id="login"><label>邮箱地址<input name="email" type="email" autocomplete="email" placeholder="name@example.com" required></label><button class="btn primary">发送登录链接</button></form><p id="message" role="status">${esc(message)}</p>`)
- $('#login').onsubmit=async e=>{
-  e.preventDefault();const form=e.currentTarget,button=form.querySelector('button'),info=$('#message')
-  button.disabled=true;info.textContent='正在发送…'
-  try{await result(client.auth.signInWithOtp({email:form.elements.namedItem('email').value.trim(),options:{shouldCreateUser:false,emailRedirectTo:location.href.split(/[?#]/)[0]}}));info.textContent='请在当前设备的同一浏览器打开邮件中的登录链接。若未收到，请检查垃圾邮件并联系管理员。'}
-  catch(e){info.textContent=errorText(e)}finally{button.disabled=false}
+ const form=$('#login'),button=form.querySelector('button'),info=$('#message')
+ const storage='yb-mail-'+new URL(window.YANBU.url).hostname
+ let until=0,pending=false,timer
+ try{until=Number(localStorage.getItem(storage))||0}catch{}
+ function tick(){
+  if(!form.isConnected){clearInterval(timer);return}
+  const left=Math.ceil((until-Date.now())/1000)
+  button.disabled=pending||left>0
+  button.textContent=pending?'正在发送…':left>0?'请等待 '+left+' 秒':'发送登录链接'
  }
+ function wait(seconds){
+  until=Date.now()+seconds*1000
+  try{localStorage.setItem(storage,String(until))}catch{}
+ }
+ if(until>Date.now()&&!message)info.textContent='请先查看收件箱和垃圾邮件。倒计时结束仅表示可以重新尝试。'
+ tick();timer=setInterval(tick,1000)
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  try{until=Math.max(until,Number(localStorage.getItem(storage))||0)}catch{}
+  if(pending||Date.now()<until){tick();return}
+  pending=true;tick();info.textContent='正在发送…'
+  try{
+   await result(client.auth.signInWithOtp({email:form.elements.namedItem('email').value.trim(),options:{shouldCreateUser:false,emailRedirectTo:location.href.split(/[?#]/)[0]}}))
+   wait(60);info.textContent='请检查收件箱和垃圾邮件，用当前浏览器打开最新登录链接。请勿重复申请。'
+  }catch(err){
+   const code=err.code||'',msg=err.message||''
+   if(code==='over_email_send_rate_limit'||/email rate limit/i.test(msg)){
+    wait(60);info.textContent='邮件发送受限。内置服务全项目每小时仅 2 封，请暂停申请约 1 小时。倒计时仅防重复点击。管理员请检查 SMTP 和邮件额度。'
+   }else if(code==='over_request_rate_limit'){
+    wait(180);info.textContent='当前网络请求过多，请等几分钟再试。'
+   }else if(code!=='email_address_not_authorized'&&(err.status===429||/rate limit|after \d+ seconds/i.test(msg))){
+    wait(60);info.textContent='请求受到限制，请至少等待 60 秒。若仍失败，请管理员核对发信额度和认证日志。'
+   }else if(code==='email_address_not_authorized'){
+    info.textContent='当前邮件服务不允许向此地址发信，请管理员配置自定义 SMTP。'
+   }else info.textContent=errorText(err)
+   if(code)info.textContent+='（'+code+'）'
+  }finally{pending=false;tick()}
+ }
+
 }
 function reset(){
  generation++;me=null;lab=null;people=[];locations=[];db={rows:[],log:[],threshold:30};live=false
